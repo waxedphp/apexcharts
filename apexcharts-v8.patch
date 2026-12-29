@@ -1,0 +1,184 @@
+diff --git a/pkg/documentation.md b/pkg/documentation.md
+index d5a245f..f8fa563 100644
+--- a/pkg/documentation.md
++++ b/pkg/documentation.md
+@@ -4,7 +4,9 @@ Modern & Interactive Open-source Charts.
+ 
+ [https://apexcharts.com](https://apexcharts.com)
+ 
+-MIT license
++This plugin is MIT licensed. ApexCharts itself is not: it has its own license,
++free for smaller organizations and paid for others.
++See [https://apexcharts.com/license](https://apexcharts.com/license)
+ 
+ ---
+ ### PHP:
+@@ -25,7 +27,7 @@ $pie->addPieDataset('test', $data, '', ['alpha','beta','gamma','delta','omega'])
+ $pie->setFormatY('bytes')->setFormat('bytes');
+ 
+ $apx = new Apexcharts($this->waxed);
+-$apx->setTimeMetricType('column');
++$apx->setTimeMetricType('tx', 'column');
+ $apx->chart->setHeight('400px');
+ $apx->markers->setSize(3)->setShape('circle');
+ $apx->stroke->setWidth(1)->setLineCap('round')->setCurve('smooth');
+diff --git a/pkg/example.html b/pkg/example.html
+index e2c6366..b99cf3c 100644
+--- a/pkg/example.html
++++ b/pkg/example.html
+@@ -9,6 +9,7 @@
+     <div class="waxed-apexcharts col"
+     data-name="payload2"
+     data-type="bar"
++    data-x-format="category"
+     ></div>
+ 
+     <div class="w-100"></div>
+@@ -17,11 +18,13 @@
+     <div class="waxed-apexcharts col"
+     data-name="payload3"
+     data-type="rangeBar"
++    data-x-format="category"
+     ></div>
+ 
+     <div class="waxed-apexcharts col"
+     data-name="payload4"
+     data-type="line"
++    data-x-format="category"
+     ></div>
+ 
+     <div class="w-100" ></div>
+diff --git a/pkg/install.sh b/pkg/install.sh
+index 9b44659..fe0d68f 100755
+--- a/pkg/install.sh
++++ b/pkg/install.sh
+@@ -1,6 +1,7 @@
+ #!/bin/bash
+ 
+-npm install apexcharts
++# versions before 8.10.1 insert labels as HTML in some charts (XSS)
++npm install 'apexcharts@^8.10.1'
+ npm install luxon
+ npm install moment
+ 
+diff --git a/pkg/plugin.js b/pkg/plugin.js
+index bd7803a..595dc0c 100644
+--- a/pkg/plugin.js
++++ b/pkg/plugin.js
+@@ -40,7 +40,7 @@
+       this.yUnit2 = '';
+       this.locale = 'sk';
+       this.luxonX = 'yyyy LLL';
+-      this.momentX = 'D.MMM HH:MM';
++      this.momentX = 'D.MMM HH:mm';
+       this.fmt = {
+         'a': 'percent',
+         'x': 'datetime',
+@@ -55,7 +55,6 @@
+           events: {}
+         },
+         tooltip: {},
+-        toolbar: {},
+         series: [],
+         noData: {
+           text: 'Loading...'
+@@ -80,7 +79,7 @@
+       this.setRecord = function(RECORD){
+         if (typeof that.dd.name == 'undefined') return;
+         var rec = that.pluggable.getvar(that.dd.name, RECORD);
+-        if (typeof rec != 'object') { return; };
++        if (!rec || typeof rec != 'object') { return; };
+ 
+         var optionsChanged = false;
+         if (typeof rec.markers == 'object') {
+@@ -188,7 +187,10 @@
+ 
+ 
+       this.free = function() {
+-
++        if (that.chart) {
++          that.chart.destroy();
++          that.chart = null;
++        };
+       },
+       
+       this.format = function(which, val, idx) {
+@@ -251,7 +253,10 @@
+                 unit: this.fmt[which]
+               });
+             case 'datetime':
+-              return moment.unix(val).format(that.momentX);
++              // seconds (PHP timestamps) or milliseconds (converted date strings)
++              if (!isFinite(val)) return val;
++              val = Number(val);
++              return moment(Math.abs(val) < 1e11 ? val * 1000 : val).format(that.momentX);
+           }
+           return val;
+       },
+diff --git a/src/php/ConfigChart.php b/src/Php/ConfigChart.php
+similarity index 100%
+rename from src/php/ConfigChart.php
+rename to src/Php/ConfigChart.php
+diff --git a/src/php/ConfigMarkers.php b/src/Php/ConfigMarkers.php
+similarity index 100%
+rename from src/php/ConfigMarkers.php
+rename to src/Php/ConfigMarkers.php
+diff --git a/src/php/ConfigStroke.php b/src/Php/ConfigStroke.php
+similarity index 100%
+rename from src/php/ConfigStroke.php
+rename to src/Php/ConfigStroke.php
+diff --git a/src/php/ConfigTheme.php b/src/Php/ConfigTheme.php
+similarity index 100%
+rename from src/php/ConfigTheme.php
+rename to src/Php/ConfigTheme.php
+diff --git a/src/Setter.php b/src/Setter.php
+index cde0dc2..b19b30a 100644
+--- a/src/Setter.php
++++ b/src/Setter.php
+@@ -22,14 +22,15 @@ class Setter extends AbstractSetter {
+   protected string $tooltipTheme = 'dark';
+   
+   
+-  public php\ConfigChart $chart;
+-  public php\ConfigMarkers $markers;
+-  public php\ConfigStroke $stroke;
+-  public php\ConfigTheme $theme;
++  public Php\ConfigChart $chart;
++  public Php\ConfigMarkers $markers;
++  public Php\ConfigStroke $stroke;
++  public Php\ConfigTheme $theme;
+ 
+   protected array $timeSeries = [];
+   protected array $datasets = [];
+   protected array $labels = [];
++  protected array $col = [];
+ 
+   /**
+    * allowed options
+@@ -47,10 +48,10 @@ class Setter extends AbstractSetter {
+   */
+   public function __construct(\Waxedphp\Waxedphp\Php\Base $base){
+     $this->base = &$base;
+-    $this->chart = new php\ConfigChart($this->base);
+-    $this->markers = new php\ConfigMarkers($this->base);
+-    $this->stroke = new php\ConfigStroke($this->base);
+-    $this->theme = new php\ConfigTheme($this->base);
++    $this->chart = new Php\ConfigChart($this->base);
++    $this->markers = new Php\ConfigMarkers($this->base);
++    $this->stroke = new Php\ConfigStroke($this->base);
++    $this->theme = new Php\ConfigTheme($this->base);
+   }
+ 
+   function addPieDataset($label,$data, $dd='', $keys=['used','free']) {
+@@ -99,8 +100,9 @@ class Setter extends AbstractSetter {
+   function getTimeSeries() {
+     $a = $this->timeSeries;
+     foreach ($a as $k => $v) {
+-      ksort($a[$k]['data']);
+-      $a[$k]['data'] = array_values($a[$k]['data']);
++      $data = array_values($a[$k]['data']);
++      usort($data, fn($p, $q) => $p['x'] <=> $q['x']);
++      $a[$k]['data'] = $data;
+     }
+     return array_values($a);
+   }

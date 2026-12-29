@@ -1,0 +1,203 @@
+diff --git a/pkg/documentation.md b/pkg/documentation.md
+index d5a245f..db60ffc 100644
+--- a/pkg/documentation.md
++++ b/pkg/documentation.md
+@@ -4,7 +4,10 @@ Modern & Interactive Open-source Charts.
+ 
+ [https://apexcharts.com](https://apexcharts.com)
+ 
+-MIT license
++MIT license. This plugin uses ApexCharts 4.7.0, the last version clearly under the MIT license.
++Newer versions have a different license.
++
++The character < in texts is replaced with ‹ to prevent HTML injection.
+ 
+ ---
+ ### PHP:
+@@ -25,7 +28,7 @@ $pie->addPieDataset('test', $data, '', ['alpha','beta','gamma','delta','omega'])
+ $pie->setFormatY('bytes')->setFormat('bytes');
+ 
+ $apx = new Apexcharts($this->waxed);
+-$apx->setTimeMetricType('column');
++$apx->setTimeMetricType('tx', 'column');
+ $apx->chart->setHeight('400px');
+ $apx->markers->setSize(3)->setShape('circle');
+ $apx->stroke->setWidth(1)->setLineCap('round')->setCurve('smooth');
+diff --git a/pkg/example.html b/pkg/example.html
+index e2c6366..b99cf3c 100644
+--- a/pkg/example.html
++++ b/pkg/example.html
+@@ -9,6 +9,7 @@
+     <div class="waxed-apexcharts col"
+     data-name="payload2"
+     data-type="bar"
++    data-x-format="category"
+     ></div>
+ 
+     <div class="w-100"></div>
+@@ -17,11 +18,13 @@
+     <div class="waxed-apexcharts col"
+     data-name="payload3"
+     data-type="rangeBar"
++    data-x-format="category"
+     ></div>
+ 
+     <div class="waxed-apexcharts col"
+     data-name="payload4"
+     data-type="line"
++    data-x-format="category"
+     ></div>
+ 
+     <div class="w-100" ></div>
+diff --git a/pkg/install.sh b/pkg/install.sh
+index 9b44659..98a9215 100755
+--- a/pkg/install.sh
++++ b/pkg/install.sh
+@@ -1,6 +1,8 @@
+ #!/bin/bash
+ 
+-npm install apexcharts
++# 4.7.0 is the last version clearly under the MIT license, do not upgrade.
++# It inserts labels as HTML, plugin.js protects against that.
++npm install --save-exact apexcharts@4.7.0
+ npm install luxon
+ npm install moment
+ 
+diff --git a/pkg/plugin.js b/pkg/plugin.js
+index bd7803a..1c4d3d1 100644
+--- a/pkg/plugin.js
++++ b/pkg/plugin.js
+@@ -29,6 +29,15 @@
+ 
+ 
+ 
++    // ApexCharts 4.7.0 inserts some texts as HTML and others as plain text, so
++    // escaping would be visible to the user. Without "<" no tag can be created.
++    function neutralize(v) {
++      if (typeof v == 'string') return v.replace(/</g, '\u2039');
++      if (Array.isArray(v)) return v.map(neutralize);
++      if (v && typeof v == 'object') return _.mapValues(v, neutralize);
++      return v;
++    }
++
+     function Instance(pluggable,element,dd){
+       var that = this;
+       this.pluggable = pluggable;
+@@ -40,7 +49,7 @@
+       this.yUnit2 = '';
+       this.locale = 'sk';
+       this.luxonX = 'yyyy LLL';
+-      this.momentX = 'D.MMM HH:MM';
++      this.momentX = 'D.MMM HH:mm';
+       this.fmt = {
+         'a': 'percent',
+         'x': 'datetime',
+@@ -55,7 +64,6 @@
+           events: {}
+         },
+         tooltip: {},
+-        toolbar: {},
+         series: [],
+         noData: {
+           text: 'Loading...'
+@@ -80,7 +88,8 @@
+       this.setRecord = function(RECORD){
+         if (typeof that.dd.name == 'undefined') return;
+         var rec = that.pluggable.getvar(that.dd.name, RECORD);
+-        if (typeof rec != 'object') { return; };
++        if (!rec || typeof rec != 'object') { return; };
++        rec = neutralize(rec);
+ 
+         var optionsChanged = false;
+         if (typeof rec.markers == 'object') {
+@@ -188,7 +197,10 @@
+ 
+ 
+       this.free = function() {
+-
++        if (that.chart) {
++          that.chart.destroy();
++          that.chart = null;
++        };
+       },
+       
+       this.format = function(which, val, idx) {
+@@ -251,7 +263,10 @@
+                 unit: this.fmt[which]
+               });
+             case 'datetime':
+-              return moment.unix(val).format(that.momentX);
++              // seconds (PHP timestamps) or milliseconds (converted date strings)
++              if (!isFinite(val)) return val;
++              val = Number(val);
++              return moment(Math.abs(val) < 1e11 ? val * 1000 : val).format(that.momentX);
+           }
+           return val;
+       },
+diff --git a/src/php/ConfigChart.php b/src/Php/ConfigChart.php
+similarity index 100%
+rename from src/php/ConfigChart.php
+rename to src/Php/ConfigChart.php
+diff --git a/src/php/ConfigMarkers.php b/src/Php/ConfigMarkers.php
+similarity index 100%
+rename from src/php/ConfigMarkers.php
+rename to src/Php/ConfigMarkers.php
+diff --git a/src/php/ConfigStroke.php b/src/Php/ConfigStroke.php
+similarity index 100%
+rename from src/php/ConfigStroke.php
+rename to src/Php/ConfigStroke.php
+diff --git a/src/php/ConfigTheme.php b/src/Php/ConfigTheme.php
+similarity index 100%
+rename from src/php/ConfigTheme.php
+rename to src/Php/ConfigTheme.php
+diff --git a/src/Setter.php b/src/Setter.php
+index cde0dc2..b19b30a 100644
+--- a/src/Setter.php
++++ b/src/Setter.php
+@@ -22,14 +22,15 @@ class Setter extends AbstractSetter {
+   protected string $tooltipTheme = 'dark';
+   
+   
+-  public php\ConfigChart $chart;
+-  public php\ConfigMarkers $markers;
+-  public php\ConfigStroke $stroke;
+-  public php\ConfigTheme $theme;
++  public Php\ConfigChart $chart;
++  public Php\ConfigMarkers $markers;
++  public Php\ConfigStroke $stroke;
++  public Php\ConfigTheme $theme;
+ 
+   protected array $timeSeries = [];
+   protected array $datasets = [];
+   protected array $labels = [];
++  protected array $col = [];
+ 
+   /**
+    * allowed options
+@@ -47,10 +48,10 @@ class Setter extends AbstractSetter {
+   */
+   public function __construct(\Waxedphp\Waxedphp\Php\Base $base){
+     $this->base = &$base;
+-    $this->chart = new php\ConfigChart($this->base);
+-    $this->markers = new php\ConfigMarkers($this->base);
+-    $this->stroke = new php\ConfigStroke($this->base);
+-    $this->theme = new php\ConfigTheme($this->base);
++    $this->chart = new Php\ConfigChart($this->base);
++    $this->markers = new Php\ConfigMarkers($this->base);
++    $this->stroke = new Php\ConfigStroke($this->base);
++    $this->theme = new Php\ConfigTheme($this->base);
+   }
+ 
+   function addPieDataset($label,$data, $dd='', $keys=['used','free']) {
+@@ -99,8 +100,9 @@ class Setter extends AbstractSetter {
+   function getTimeSeries() {
+     $a = $this->timeSeries;
+     foreach ($a as $k => $v) {
+-      ksort($a[$k]['data']);
+-      $a[$k]['data'] = array_values($a[$k]['data']);
++      $data = array_values($a[$k]['data']);
++      usort($data, fn($p, $q) => $p['x'] <=> $q['x']);
++      $a[$k]['data'] = $data;
+     }
+     return array_values($a);
+   }

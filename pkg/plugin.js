@@ -29,6 +29,15 @@
 
 
 
+    // ApexCharts 4.7.0 inserts some texts as HTML and others as plain text, so
+    // escaping would be visible to the user. Without "<" no tag can be created.
+    function neutralize(v) {
+      if (typeof v == 'string') return v.replace(/</g, '\u2039');
+      if (Array.isArray(v)) return v.map(neutralize);
+      if (v && typeof v == 'object') return _.mapValues(v, neutralize);
+      return v;
+    }
+
     function Instance(pluggable,element,dd){
       var that = this;
       this.pluggable = pluggable;
@@ -40,7 +49,7 @@
       this.yUnit2 = '';
       this.locale = 'sk';
       this.luxonX = 'yyyy LLL';
-      this.momentX = 'D.MMM HH:MM';
+      this.momentX = 'D.MMM HH:mm';
       this.fmt = {
         'a': 'percent',
         'x': 'datetime',
@@ -55,7 +64,6 @@
           events: {}
         },
         tooltip: {},
-        toolbar: {},
         series: [],
         noData: {
           text: 'Loading...'
@@ -80,7 +88,8 @@
       this.setRecord = function(RECORD){
         if (typeof that.dd.name == 'undefined') return;
         var rec = that.pluggable.getvar(that.dd.name, RECORD);
-        if (typeof rec != 'object') { return; };
+        if (!rec || typeof rec != 'object') { return; };
+        rec = neutralize(rec);
 
         var optionsChanged = false;
         if (typeof rec.markers == 'object') {
@@ -188,7 +197,10 @@
 
 
       this.free = function() {
-
+        if (that.chart) {
+          that.chart.destroy();
+          that.chart = null;
+        };
       },
       
       this.format = function(which, val, idx) {
@@ -251,7 +263,10 @@
                 unit: this.fmt[which]
               });
             case 'datetime':
-              return moment.unix(val).format(that.momentX);
+              // seconds (PHP timestamps) or milliseconds (converted date strings)
+              if (!isFinite(val)) return val;
+              val = Number(val);
+              return moment(Math.abs(val) < 1e11 ? val * 1000 : val).format(that.momentX);
           }
           return val;
       },

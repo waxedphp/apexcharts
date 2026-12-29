@@ -22,14 +22,15 @@ class Setter extends AbstractSetter {
   protected string $tooltipTheme = 'dark';
   
   
-  public php\ConfigChart $chart;
-  public php\ConfigMarkers $markers;
-  public php\ConfigStroke $stroke;
-  public php\ConfigTheme $theme;
+  public Php\ConfigChart $chart;
+  public Php\ConfigMarkers $markers;
+  public Php\ConfigStroke $stroke;
+  public Php\ConfigTheme $theme;
 
   protected array $timeSeries = [];
   protected array $datasets = [];
   protected array $labels = [];
+  protected array $col = [];
 
   /**
    * allowed options
@@ -47,10 +48,10 @@ class Setter extends AbstractSetter {
   */
   public function __construct(\Waxedphp\Waxedphp\Php\Base $base){
     $this->base = &$base;
-    $this->chart = new php\ConfigChart($this->base);
-    $this->markers = new php\ConfigMarkers($this->base);
-    $this->stroke = new php\ConfigStroke($this->base);
-    $this->theme = new php\ConfigTheme($this->base);
+    $this->chart = new Php\ConfigChart($this->base);
+    $this->markers = new Php\ConfigMarkers($this->base);
+    $this->stroke = new Php\ConfigStroke($this->base);
+    $this->theme = new Php\ConfigTheme($this->base);
   }
 
   function addPieDataset($label,$data, $dd='', $keys=['used','free']) {
@@ -99,8 +100,9 @@ class Setter extends AbstractSetter {
   function getTimeSeries() {
     $a = $this->timeSeries;
     foreach ($a as $k => $v) {
-      ksort($a[$k]['data']);
-      $a[$k]['data'] = array_values($a[$k]['data']);
+      $data = array_values($a[$k]['data']);
+      usort($data, fn($p, $q) => $p['x'] <=> $q['x']);
+      $a[$k]['data'] = $data;
     }
     return array_values($a);
   }

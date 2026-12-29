@@ -4,7 +4,10 @@ Modern & Interactive Open-source Charts.
 
 [https://apexcharts.com](https://apexcharts.com)
 
-MIT license
+MIT license. This plugin uses ApexCharts 4.7.0, the last version clearly under the MIT license.
+Newer versions have a different license.
+
+The character < in texts is replaced with ‹ to prevent HTML injection.
 
 ---
 ### PHP:
@@ -25,7 +28,7 @@ $pie->addPieDataset('test', $data, '', ['alpha','beta','gamma','delta','omega'])
 $pie->setFormatY('bytes')->setFormat('bytes');
 
 $apx = new Apexcharts($this->waxed);
-$apx->setTimeMetricType('column');
+$apx->setTimeMetricType('tx', 'column');
 $apx->chart->setHeight('400px');
 $apx->markers->setSize(3)->setShape('circle');
 $apx->stroke->setWidth(1)->setLineCap('round')->setCurve('smooth');
